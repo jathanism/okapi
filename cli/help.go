@@ -47,7 +47,9 @@ func HelpPrinter(w io.Writer, templ string, data any) {
 		if output.Profile != termenv.Ascii {
 			theme = "dracula"
 		}
-		width, _, _ = term.GetSize(int(f.Fd()))
+		if cols, _, err := term.GetSize(int(f.Fd())); err == nil && cols > 0 {
+			width = cols
+		}
 	}
 
 	// Reference path URLs against docs — allow override via env

@@ -87,6 +87,20 @@ var _ = Describe("OpenApiCli", Ordered, func() {
 		}
 		Expect(names).To(ContainElements("accounts", "users", "organizations", "schemas"))
 	})
+
+	It("keeps flag descriptions together when help is redirected to a file", func() {
+		out, err := os.CreateTemp(GinkgoT().TempDir(), "help")
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(out.Close)
+
+		app := (&cli.OpenApiCli{Api: api}).New().App
+		app.Writer = out
+		Expect(app.Run([]string{"okapi", "users", "create", "--help"})).To(Succeed())
+
+		help, err := os.ReadFile(out.Name())
+		Expect(err).ToNot(HaveOccurred())
+		Expect(string(help)).To(ContainSubstring("[required] Data for the request body."))
+	})
 })
 
 var _ = Describe("OpenApiCli --host", Ordered, func() {
