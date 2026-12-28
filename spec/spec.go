@@ -78,6 +78,8 @@ type Param struct {
 
 // Body represents the request body of an API endpoint.
 type Body struct {
+	// Required reports whether the request body itself is mandatory.
+	Required bool
 	// MapSchema is the JSON schema for the request body in map format.
 	MapSchema map[string]any
 	// JsonSchema is the JSON schema for the request body in as a parsed jsonschema validator.
@@ -339,6 +341,9 @@ func MakeEndpoint(method, path string, op *v3.Operation, item *v3.PathItem) *End
 	requestBody := op.RequestBody.Content.GetOrZero("application/json")
 	if requestBody == nil {
 		return e
+	}
+	if op.RequestBody.Required != nil {
+		e.Body.Required = *op.RequestBody.Required
 	}
 
 	// Retrieve the Schema object representing the request body's payload
@@ -687,6 +692,9 @@ func (p *Param) Coerce(value any) any {
 ***************/
 
 func (b *Body) Validate(value any) error {
+	if value == nil && !b.Required {
+		return nil
+	}
 	if value == nil && b.JsonSchema != nil {
 		return Errorf("body cannot be nil")
 	}

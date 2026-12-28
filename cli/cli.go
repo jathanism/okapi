@@ -164,9 +164,8 @@ func (o *OpenApiCli) makeAction(endpoint *spec.Endpoint) cli.ActionFunc {
 			opts = append(opts, paramFromFlag)
 		}
 
-		// If we have a request body schema, we capture and parse the --data
-		// flag
-		if endpoint.HasRequestBody() {
+		// Omitted optional bodies must not read stdin.
+		if endpoint.HasRequestBody() && cCtx.IsSet("data") {
 			bodyValue := cCtx.String("data")
 			data, err := o.parseRequestBodyData(cCtx.App.Reader, bodyValue)
 			if err != nil {
@@ -342,13 +341,15 @@ func makeFlags(endpoint *spec.Endpoint, hostFlag cli.Flag) []cli.Flag {
 		flags = append(flags, makeFlag(name, param))
 	}
 
-	// If we have a request body schema, we add a required --data flag
 	if endpoint.HasRequestBody() {
+		usage := "Data for the request body. May be a path, JSON string, or \"-\" for stdin."
+		if endpoint.Body.Required {
+			usage = "[required] " + usage
+		}
 		flags = append(flags, &cli.StringFlag{
 			Name:     "data",
-			Usage:    "[required] Data for the request body. May be a path, JSON string, or \"-\" for stdin (default: \"-\").",
-			Value:    "-",
-			Required: true,
+			Usage:    usage,
+			Required: endpoint.Body.Required,
 		})
 	}
 	return flags

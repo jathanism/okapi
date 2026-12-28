@@ -49,9 +49,15 @@ func (m *mockCliContext) Error(msg string) error {
 type mockApiClient struct {
 	responseBody string
 	statusCode   int
+	bodies       []string
 }
 
 func (m *mockApiClient) RequestJSON(method string, uri string, body io.Reader, result any, headers map[string][]string) (*http.Response, error) {
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return nil, err
+	}
+	m.bodies = append(m.bodies, string(data))
 	return &http.Response{
 		StatusCode: m.statusCode,
 		Body:       io.NopCloser(strings.NewReader(m.responseBody)),
@@ -145,6 +151,48 @@ var _ = Describe("OpenApiCli --host", Ordered, func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ctx.Host()).To(Equal(testHost))
 	})
+})
+
+var _ = Describe("request body flags", func() {
+	const source = `openapi: 3.0.3
+info: {title: Test, version: "1"}
+paths:
+  /items:
+    post:
+      operationId: submit
+      requestBody:
+        REQUIRED
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+              required: [name]
+      responses:
+        "200": {description: OK}
+`
+
+	DescribeTable("handles --data according to requestBody.required", func(required string, args []string, want string, fails bool) {
+		api, err := (*openapi.OpenApi)(nil).NewFromBytes([]byte(strings.Replace(source, "REQUIRED", required, 1)))
+		Expect(err).NotTo(HaveOccurred())
+		app := (&cli.OpenApiCli{Api: api, AppName: "okapi"}).New()
+		client := &mockApiClient{statusCode: 200}
+		err = app.Run(&mockCliContext{client: client}, append([]string{"okapi", "submit"}, args...))
+		if fails {
+			Expect(err).To(HaveOccurred())
+			Expect(client.bodies).To(BeEmpty())
+			return
+		}
+		Expect(err).NotTo(HaveOccurred())
+		Expect(client.bodies).To(Equal([]string{want}))
+	},
+		Entry("optional", "required: false", []string{}, "", false),
+		Entry("unspecified", "", []string{}, "", false),
+		Entry("required", "required: true", []string{}, "", true),
+		Entry("optional but supplied", "", []string{"--data", `{"name":"test"}`}, `{"name":"test"}`, false),
+		Entry("optional but invalid", "required: false", []string{"--data", "{}"}, "", true),
+	)
 })
 
 var _ = Describe("ListPrint", func() {
