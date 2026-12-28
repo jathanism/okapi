@@ -318,12 +318,19 @@ func MakeEndpoint(method, path string, op *v3.Operation, item *v3.PathItem) *End
 		if param.Required != nil {
 			required = *param.Required
 		}
+		// Parameters using content instead of schema take a pre-serialized value.
+		paramType := "string"
+		if param.Schema != nil {
+			if schema := param.Schema.Schema(); schema != nil {
+				paramType = first(schema.Type)
+			}
+		}
 		// TODO(shakefu): Params of type "array" in the query string can be
 		// expanded with "?expand=<param>", but we don't support that yet
 		e.Params[name] = &Param{
 			Name:        name,
 			In:          param.In,
-			Type:        first(param.Schema.Schema().Type),
+			Type:        paramType,
 			Description: param.Description,
 			Required:    required,
 		}

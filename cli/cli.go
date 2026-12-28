@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,6 +111,26 @@ func (o *OpenApiCli) Commands() []*cli.Command {
 	return o.App.Commands
 }
 
+// Object flags carry a serialized value. Give the CLI a string parameter
+// for validation without changing the Go client's object schema.
+func commandEndpoint(endpoint *spec.Endpoint) *spec.Endpoint {
+	out := endpoint
+	for name, param := range endpoint.Params {
+		if param.Type != "object" {
+			continue
+		}
+		if out == endpoint {
+			clone := *endpoint
+			clone.Params = maps.Clone(endpoint.Params)
+			out = &clone
+		}
+		p := *param
+		p.Type = "string"
+		out.Params[name] = &p
+	}
+	return out
+}
+
 // makeAction creates an action function for the given endpoint which will be
 // called when the command is executed.
 func (o *OpenApiCli) makeAction(endpoint *spec.Endpoint) cli.ActionFunc {
@@ -147,8 +168,6 @@ func (o *OpenApiCli) makeAction(endpoint *spec.Endpoint) cli.ActionFunc {
 			}
 			var paramFromFlag request.RequestOption
 			switch param.Type {
-			case "string":
-				paramFromFlag = request.Param(name, cCtx.String(name))
 			case "integer":
 				paramFromFlag = request.Param(name, cCtx.Int(name))
 			case "boolean":
@@ -158,7 +177,7 @@ func (o *OpenApiCli) makeAction(endpoint *spec.Endpoint) cli.ActionFunc {
 			case "array":
 				paramFromFlag = request.Param(name, cCtx.StringSlice(name))
 			default:
-				log.Debug("default param", "name", name, "type", param.Type, "value", cCtx.String(name))
+				paramFromFlag = request.Param(name, cCtx.String(name))
 			}
 
 			opts = append(opts, paramFromFlag)
@@ -329,7 +348,7 @@ func (o *OpenApiCli) makeLeaf(name string, endpoint *spec.Endpoint) *cli.Command
 		Description: endpoint.Description + extraDescription,
 		// Category:        parent.Name,
 		HideHelpCommand: true,
-		Action:          o.makeAction(endpoint),
+		Action:          o.makeAction(commandEndpoint(endpoint)),
 		Flags:           makeFlags(endpoint, o.getHostFlag()),
 	}
 }
@@ -357,12 +376,6 @@ func makeFlags(endpoint *spec.Endpoint, hostFlag cli.Flag) []cli.Flag {
 // makeFlag creates a cli.Flag from a spec.Param
 func makeFlag(name string, param *spec.Param) cli.Flag {
 	switch param.Type {
-	case "string":
-		return &cli.StringFlag{
-			Name:     name,
-			Usage:    param.Description,
-			Required: param.Required,
-		}
 	case "integer":
 		return &cli.IntFlag{
 			Name:     name,
@@ -387,6 +400,11 @@ func makeFlag(name string, param *spec.Param) cli.Flag {
 			Usage:    param.Description,
 			Required: param.Required,
 		}
+	default:
+		return &cli.StringFlag{
+			Name:     name,
+			Usage:    param.Description,
+			Required: param.Required,
+		}
 	}
-	panic("Unknown param type: " + param.Type)
 }
