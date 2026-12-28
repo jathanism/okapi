@@ -6,6 +6,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/santhosh-tekuri/jsonschema/v5"
 
 	"github.com/jathanism/okapi/internal/testutil"
 	. "github.com/jathanism/okapi/request"
@@ -104,6 +105,34 @@ var _ = Describe("OpenApiSpec", func() {
 			Expect(err).To(BeNil())
 			url := endpoint.MustMakeUrl(r.Params)
 			Expect(url).To(Equal("/api/organizations/123/users/"))
+		})
+
+		DescribeTable("distinguishes JSON bodies from CSV", func(data string, missingEmail bool) {
+			body := api.Endpoints["users_create"].Body
+			for _, value := range []any{[]byte(data), data} {
+				err := body.Validate(value)
+				if missingEmail {
+					Expect(err).To(MatchError(ContainSubstring("missing properties: 'email'")))
+				} else {
+					Expect(err).NotTo(HaveOccurred())
+				}
+			}
+		},
+			Entry("compact JSON missing a required property", `{"name":"Ada","id":1}`, true),
+			Entry("pretty JSON missing a required property", `{
+  "name": "Ada",
+  "id": 1
+}`, true),
+			Entry("valid JSON with a trailing newline", "{\"email\":\"a@example.com\",\"id\":1}\n", false),
+			Entry("CSV deferred for conversion", "email,id\na@example.com,1\n", false),
+		)
+
+		It("accepts JSON arrays as text or bytes", func() {
+			body := spec.Body{JsonSchema: jsonschema.MustCompileString("array.json", `{"type":"array","items":{"type":"string"}}`)}
+			for _, data := range []string{`["a","b"]`, "[\"a\",\n\"b\"]"} {
+				Expect(body.Validate([]byte(data))).To(Succeed())
+				Expect(body.Validate(data)).To(Succeed())
+			}
 		})
 
 		It("handles request body", func() {

@@ -695,19 +695,17 @@ func (b *Body) Validate(value any) error {
 		return nil
 	}
 
-	// Special handling for CSV data - we don't validate it at this stage
-	// since it will be converted to JSON format later
-	switch value.(type) {
+	// Defer CSV validation until conversion. Pretty-printed JSON can also
+	// contain both commas and newlines and must still match the schema.
+	var data []byte
+	switch v := value.(type) {
 	case []byte:
-		// Check if it looks like CSV data (contains commas and newlines)
-		data := string(value.([]byte))
-		if strings.Contains(data, ",") && strings.Contains(data, "\n") {
-			return nil
-		}
+		data = v
 	case string:
-		if strings.Contains(value.(string), ",") && strings.Contains(value.(string), "\n") {
-			return nil
-		}
+		data = []byte(v)
+	}
+	if bytes.IndexByte(data, ',') >= 0 && bytes.IndexByte(data, '\n') >= 0 && !json.Valid(data) {
+		return nil
 	}
 
 	var err error
@@ -734,12 +732,10 @@ func (b *Body) Validate(value any) error {
 				return err
 			}
 		}
-	} else if !strings.Contains(err.Error(), ": expected object, but got") {
-		log.Trace("Expected object", "err", err.Error())
-		// Try to coerce the value to a string if we aren't expecting an object...
-		// this is a bit of a hack, but the error message looks like: "jsonschema:
-		// '' does not validate with file:///...#/type: expected object, but got
-		// string", so we can check against it
+	} else if !strings.Contains(err.Error(), ": expected object, but got") &&
+		!strings.Contains(err.Error(), ": expected array, but got") {
+		// Objects and arrays may still need JSON decoding. For scalar
+		// schemas, try coercing the value to a string.
 		value = fmt.Sprint(value)
 		err = b.JsonSchema.Validate(value)
 		if err != nil {
@@ -748,10 +744,10 @@ func (b *Body) Validate(value any) error {
 		return nil
 	}
 
-	// At this point we probably expect an object
+	// Decode a serialized request body before validating its contents.
 	var obj any
 
-	log.Trace("Object validation", "value", string(value.([]byte)), "type", reflect.TypeOf(value))
+	log.Trace("Object validation", "value", value, "type", reflect.TypeOf(value))
 
 	// Try to unmarshal the string
 	switch value.(type) {
