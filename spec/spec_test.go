@@ -228,6 +228,23 @@ var _ = Describe("Endpoint", func() {
 	})
 
 	Describe("MustMakeUrl", func() {
+		It("keeps path delimiters inside the parameter's segment", func() {
+			endpoint := api.Endpoints["organizations_users_list"]
+			url := endpoint.MustMakeUrl(map[string][]any{
+				"organization_id": {"a/b?c#d"},
+				"limit":           {10},
+			})
+			Expect(url).To(Equal("/api/organizations/a%2Fb%3Fc%23d/users/?limit=10"))
+		})
+
+		It("escapes literal percent sequences, spaces and Unicode in path values", func() {
+			endpoint := api.Endpoints["organizations_users_list"]
+			url := endpoint.MustMakeUrl(map[string][]any{
+				"organization_id": {[]byte("a%2Fb café")},
+			})
+			Expect(url).To(Equal("/api/organizations/a%252Fb%20caf%C3%A9/users/"))
+		})
+
 		It("encodes query params correctly", func() {
 			endpoint := api.Endpoints["schemas_list"]
 			url := endpoint.MustMakeUrl(map[string][]any{

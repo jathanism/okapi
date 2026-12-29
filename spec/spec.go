@@ -587,7 +587,7 @@ func (e *Endpoint) MustMakeUrl(params map[string][]any) string {
 					val := param.Coerce(value)
 					switch val.(type) {
 					case string:
-						segments[i] = val.(string)
+						segments[i] = url.PathEscape(val.(string))
 					default:
 						panic(val)
 					}
@@ -599,11 +599,8 @@ func (e *Endpoint) MustMakeUrl(params map[string][]any) string {
 	}
 	path := strings.Join(segments, "/")
 
-	// Parse the URL to make a url.URL object we can add params to
-	url, _ := url.Parse(path)
-	query := url.Query()
-
-	// Iterate over the known params and add them to the querystirng
+	// Keep the escaped path intact while building the query separately.
+	query := url.Values{}
 	for name, paramDef := range e.Params {
 		if paramDef.In != "query" {
 			continue
@@ -626,11 +623,13 @@ func (e *Endpoint) MustMakeUrl(params map[string][]any) string {
 			}
 		}
 	}
-	url.RawQuery = query.Encode()
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 
-	log.Trace("Making URL", "url", fmt.Sprintf("%#v", url))
+	log.Trace("Making URL", "url", path)
 
-	return url.String()
+	return path
 }
 
 /* Param methods
